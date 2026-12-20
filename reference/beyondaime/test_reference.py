@@ -17,13 +17,16 @@ class ReferenceTests(unittest.TestCase):
             for raw in (b"7", b"  007\n", b"0" * 4095 + b"7"):
                 path.write_bytes(raw)
                 self.assertTrue(correct(path, 7))
+            path.write_bytes(b"33124147")
+            self.assertTrue(correct(path, 33124147))
+            path.write_bytes(b"33,124,147")
+            self.assertFalse(correct(path, 33124147))
             for raw in (
                 b"",
                 b"6",
                 b"7 7",
                 b"7.0",
                 b"+7",
-                b"33,124,147",
                 rb"\boxed{7}",
                 b"7\xff",
                 b"0" * 4096 + b"7",
