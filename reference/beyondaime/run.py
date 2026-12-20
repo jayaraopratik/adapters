@@ -39,7 +39,7 @@ def instruction(problem: str) -> str:
     return (
         problem
         + "\n\nWrite your final answer to `/app/answer.txt` as a single positive "
-        "integer in decimal notation. Do not include reasoning or other text in the file.\n"
+        "integer. Use ASCII digits only, with no commas, LaTeX, reasoning or other text.\n"
     )
 
 
@@ -69,9 +69,10 @@ async def sandbox(directory: Path):
         session_id=f"math-{uuid.uuid4().hex[:16]}",
         trial_paths=paths,
         task_env_config=EnvironmentConfig(
-            cpus=1, memory_mb=2048, storage_mb=10240, gpus=0, network_mode="no-network"
+            cpus=1, memory_mb=2048, storage_mb=10240, gpus=0, network_mode="public"
         ),
-        network_policy=NetworkPolicy(network_mode="no-network"),
+        network_policy=NetworkPolicy(network_mode="public"),
+        phase_network_policies=[NetworkPolicy(network_mode="no-network")],
     )
     try:
         await asyncio.wait_for(env.start(force_build=False), timeout=600)
@@ -81,6 +82,19 @@ async def sandbox(directory: Path):
             yield env
     finally:
         await env.stop(delete=True)
+
+
+@asynccontextmanager
+async def offline_solving(env):
+    """Match the agent phase in Harbor's trial network policy."""
+    from harbor.models.task.config import NetworkPolicy
+
+    baseline = env.network_policy
+    await env.set_network_policy(NetworkPolicy(network_mode="no-network"))
+    try:
+        yield
+    finally:
+        await env.set_network_policy(baseline)
 
 
 async def collect(env, destination: Path) -> None:
@@ -104,14 +118,17 @@ async def evaluate(directory: Path, prompt: str, model: str) -> dict:
         await asyncio.wait_for(
             agent.setup(env), timeout=agent.DEFAULT_SETUP_TIMEOUT_SEC
         )
-        await agent.set_web_tools_disabled(True, env)
-        deadline = asyncio.timeout(1800)
-        try:
-            async with deadline:
-                await agent.run(instruction=prompt, environment=env, context=context)
-        except TimeoutError:
-            if not deadline.expired():
-                raise
+        async with offline_solving(env):
+            await agent.set_web_tools_disabled(True, env)
+            deadline = asyncio.timeout(1800)
+            try:
+                async with deadline:
+                    await agent.run(
+                        instruction=prompt, environment=env, context=context
+                    )
+            except TimeoutError:
+                if not deadline.expired():
+                    raise
         # A timeout still permits a previously written answer, as in Harbor 0.30.
         await collect(env, directory / "answer.txt")
     return {

@@ -11,9 +11,19 @@ The runner checks the original Parquet SHA-256 and reads one-based row IDs in th
 frozen test split. It builds each instruction directly from the problem and the
 agreed submission convention. It never reads a generated task or imports the adapter.
 It uses Harbor 0.30.0 as a library for the same Docker sandbox and Terminus-2 agent.
-Only the prompt reaches the agent. Each attempt runs as `solver` in a fresh,
-offline Python 3.12 container with one CPU, 2 GiB of RAM and a 30-minute agent
-timeout. The Dockerfile matches the [adapter image definition at f7a760c](https://github.com/jayaraopratik/adapters/blob/f7a760c395428078d42a0ddbce043402c3ce94a1/src/beyondaime/src/beyondaime/task-template/environment/Dockerfile).
+The runner shares those two components with Harbor. Prompt construction and
+host-side scoring are independent. Confirm that comparison design with the
+maintainers before using model credits.
+
+Only the prompt reaches the agent. The [Dockerfile](environment/Dockerfile)
+matches the [adapter image definition](https://github.com/jayaraopratik/adapters/blob/317ebb15dc82c8fb3a9da9572ce52c6a846250ef/src/beyondaime/src/beyondaime/task-template/environment/Dockerfile).
+Each attempt has one CPU, 2 GiB of RAM, 10 GiB of storage and no GPU.
+Agent setup has public network access. Harbor's Docker egress sidecar then
+disables networking for the 30-minute solve phase and restores the setup
+policy on exit. Use a Docker host with dynamic network policy support.
+The solver works in `/app`, with its home in `/home/solver`. The image supplies
+Python 3.12 with the standard library and snapshot-pinned terminal tools.
+Packages added during setup can use the restored rolling Bookworm mirrors.
 
 After execution the runner collects `/app/answer.txt`, stops the environment
 and compares the captured answer against the row's integer on the host. The
